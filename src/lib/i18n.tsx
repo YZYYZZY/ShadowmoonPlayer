@@ -94,6 +94,7 @@ const PLAYER_EN: Dict = {
   "完成": "Done",
   "失败": "Failed",
   "预览模式：需要桌面外壳才能播放本地文件": "Preview mode: playing local files needs the desktop shell",
+  "收到 {n} 个文件": "Received {n} files",
 };
 
 const EN: Dict = { ...COMMON_EN, ...PLAYER_EN };

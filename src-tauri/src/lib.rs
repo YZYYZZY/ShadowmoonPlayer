@@ -15,7 +15,7 @@ use std::{
     thread,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::{Manager, State, Window};
+use tauri::{Emitter, Manager, State, Window};
 
 /* ================= 窗口控制 ================= */
 
@@ -568,7 +568,39 @@ pub fn run() {
             let state = Arc::new(StreamState::default());
             start_stream_server(state.clone());
             app.manage(state);
-            let _ = app.handle();
+
+            // 协作总线：订阅 drop.received，收到新落地的媒体目录就通知前端
+            let handle = app.handle().clone();
+            let bus = shadowmoon_bus::Client::new("player", "Player", &["media", "play"]);
+            std::thread::spawn(move || {
+                let _ = bus.hello();
+                let _ = bus.publish("player.ready", serde_json::json!({ "v": 1 }));
+                let mut since = 0u64;
+                loop {
+                    let (events, next) = bus.poll_with(since, 10_000);
+                    since = next.max(since);
+                    let mut got = false;
+                    for ev in events {
+                        if ev.topic == "drop.received" {
+                            if let Some(dir) = ev.data.get("dir").and_then(|v| v.as_str()) {
+                                let files = ev.data.get("files").and_then(|v| v.as_u64()).unwrap_or(0);
+                                // 通知前端：新文件落地（前端决定是否加载目录）
+                                let _ = handle.emit("bus:received", serde_json::json!({
+                                    "dir": dir,
+                                    "files": files,
+                                    "peer": ev.data.get("peer").cloned().unwrap_or(serde_json::json!(null)),
+                                }));
+                                got = true;
+                            }
+                        }
+                    }
+                    // 心跳保活（仅在空闲周期，避免频繁 hello）
+                    if !got && !bus.hello() {
+                        break;
+                    }
+                }
+            });
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

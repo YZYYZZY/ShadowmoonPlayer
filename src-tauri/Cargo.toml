@@ -19,6 +19,8 @@ tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 encoding_rs = "0.8"
+# 本地协作总线（可缺省：总线不在时静默降级，不影响单机播放）
+shadowmoon-bus = { path = "../../../packages/bus" }
 
 [profile.release]
 strip = true

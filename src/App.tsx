@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { PreferenceControls, useI18n } from "./lib/i18n";
@@ -211,6 +212,34 @@ export default function App() {
     } catch {
       /* 取消 */
     }
+  }, [load, notify, t]);
+
+  // 协作总线：Drop 收到文件后，后端广播 bus:received，这里提示并加载目录
+  useEffect(() => {
+    if (!isShell()) return;
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      try {
+        unlisten = await listen<{ dir: string; files: number; peer: string | null }>(
+          "bus:received",
+          (event) => {
+            const { dir, files } = event.payload;
+            notify("ok", t("收到 {n} 个文件", { n: files }));
+            // 加载目录里的媒体文件（取第一个可播的）
+            void invoke<MediaFile[]>("list_dir", { dir })
+              .then((list) => {
+                if (list.length > 0) void load(list[0].path);
+              })
+              .catch(() => undefined);
+          }
+        );
+      } catch {
+        /* 预览/无事件支持时忽略 */
+      }
+    })();
+    return () => {
+      if (unlisten) unlisten();
+    };
   }, [load, notify, t]);
 
   useEffect(() => {
