@@ -86,6 +86,8 @@ const PLAYER_EN: Dict = {
   "试试「手机接着看」，用手机浏览器打开": "Try “Continue on phone” and open it in a mobile browser",
   "窗口操作失败：{msg}": "Window action failed: {msg}",
   "关闭": "Close",
+  "即将播放下一集：{name}": "Next up: {name}",
+  "取消": "Cancel",
   "手机扫码打开": "Scan to open",
   "手机连同一个 Wi-Fi 后扫码即可": "Same Wi-Fi, then scan",
   "完成": "Done",

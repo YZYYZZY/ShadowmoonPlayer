@@ -409,3 +409,19 @@ body {
 
 /* 浏览器预览：直接展示控制条 */
 .app.demo .overlay { opacity: 1; }
+
+/* 连播倒计时 */
+.next-hint {
+  position: absolute; right: 16px; bottom: 84px;
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px;
+  background: var(--sm-glass-bg-strong);
+  border: 1px solid var(--sm-gold-line);
+  border-radius: var(--sm-r-panel);
+  box-shadow: var(--sm-glass-shadow);
+  font-size: 11px; color: var(--sm-fg-2);
+  max-width: 60%;
+}
+
+.next-hint b { color: var(--sm-gold); font-size: 15px; font-weight: 500; min-width: 14px; text-align: center; }
+.next-hint span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -142,6 +142,9 @@ export default function App() {
   const [stream, setStream] = useState<StreamInfo | null>(null);
   const [showQr, setShowQr] = useState(false);
   const [dropOver, setDropOver] = useState(false);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [positions, setPositions] = useState<Record<string, number>>(() => loadPositions());
+  const pendingPlay = useRef(false);
 
   const current = index >= 0 ? files[index] : null;
 
@@ -176,6 +179,11 @@ export default function App() {
       setSubOffset(0);
       setAb({ a: null, b: null });
       setStream(null);
+      try {
+        localStorage.setItem("shadowmoon.player.last", path);
+      } catch {
+        /* 忽略 */
+      }
     },
     [notify, t]
   );
@@ -223,6 +231,53 @@ export default function App() {
 
   /* ---------- 播放控制 ---------- */
 
+  const stepIndex = useCallback(
+    (delta: number) => {
+      if (files.length === 0) return;
+      const next = (index + delta + files.length) % files.length;
+      setIndex(next);
+    },
+    [files.length, index]
+  );
+
+  useEffect(() => {
+    if (!isShell()) return;
+    try {
+      const prefs = JSON.parse(localStorage.getItem("shadowmoon.player.prefs") || "{}");
+      if (typeof prefs.rate === "number") setRate(prefs.rate);
+      if (typeof prefs.volume === "number") setVolume(prefs.volume);
+    } catch {
+      /* 忽略 */
+    }
+    const last = localStorage.getItem("shadowmoon.player.last");
+    if (last) void load(last);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("shadowmoon.player.prefs", JSON.stringify({ rate, volume }));
+    } catch {
+      /* 忽略 */
+    }
+  }, [rate, volume]);
+
+  const onEnded = useCallback(() => {
+    if (files.length > 1) setCountdown(3);
+  }, [files.length]);
+
+  useEffect(() => {
+    if (countdown == null) return;
+    if (countdown <= 0) {
+      pendingPlay.current = true;
+      stepIndex(1);
+      setCountdown(null);
+      return;
+    }
+    const id = window.setTimeout(() => setCountdown((c) => (c == null ? null : c - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [countdown, stepIndex]);
+
   const toggle = useCallback(() => {
     const v = videoRef.current;
     if (!v || !current) return;
@@ -235,15 +290,6 @@ export default function App() {
     if (!v) return;
     v.currentTime = Math.max(0, Math.min(v.duration || 0, t2));
   }, []);
-
-  const stepIndex = useCallback(
-    (delta: number) => {
-      if (files.length === 0) return;
-      const next = (index + delta + files.length) % files.length;
-      setIndex(next);
-    },
-    [files.length, index]
-  );
 
   /* ---------- 音量增益（WebAudio） ---------- */
 
@@ -445,7 +491,12 @@ export default function App() {
         v.currentTime = saved;
         notify("ok", t("从 {time} 继续", { time: fmtTime(saved) }));
       }
-      if (playing) void v.play().catch(() => undefined);
+      if (pendingPlay.current) {
+        pendingPlay.current = false;
+        void v.play().catch(() => undefined);
+      } else if (playing) {
+        void v.play().catch(() => undefined);
+      }
     };
     const onTime = () => {
       setTime(v.currentTime);
@@ -455,6 +506,7 @@ export default function App() {
       if (Math.abs(v.currentTime - lastSaved.current) >= 5) {
         lastSaved.current = v.currentTime;
         savePosition(current?.path ?? "", v.currentTime);
+        setPositions(loadPositions());
       }
     };
     v.addEventListener("loadedmetadata", onLoaded);
@@ -537,6 +589,7 @@ export default function App() {
               style={{ filter: `brightness(${brightness}) contrast(${contrast}) saturate(${saturate})` }}
               onClick={toggle}
               onError={() => { if (!demo) setError(t("当前格式无法在本机解码")); }}
+              onEnded={onEnded}
               playsInline
             >
               {subUrl && <track key={subUrl} kind="subtitles" src={subUrl} default />}
@@ -547,6 +600,16 @@ export default function App() {
               <div className="dz-title">{t("把视频或音频拖进窗口")}</div>
               <div className="dz-sub">{t("支持 MP4 / WebM / MKV / MP3 / FLAC，具体取决于系统解码器")}</div>
               <button className="btn primary sm">{t("打开文件")}</button>
+            </div>
+          )}
+
+          {countdown != null && (
+            <div className="next-hint">
+              <span className="mono">
+                {t("即将播放下一集：{name}", { name: files[(index + 1) % files.length]?.name ?? "" })}
+              </span>
+              <b className="mono">{countdown}</b>
+              <button className="btn sm" onClick={() => setCountdown(null)}>{t("取消")}</button>
             </div>
           )}
 
@@ -650,7 +713,10 @@ export default function App() {
                   <span className="row-ico"><DirIcon /></span>
                   <div className="row-body">
                     <div className="row-name">{f.name}</div>
-                    <div className="row-meta mono">{f.size > 0 ? fmtSize(f.size) : f.ext}</div>
+                    <div className="row-meta mono">
+                      {f.size > 0 ? fmtSize(f.size) : f.ext}
+                      {positions[f.path] ? ` · ${fmtTime(positions[f.path])}` : ""}
+                    </div>
                   </div>
                 </div>
               ))}
