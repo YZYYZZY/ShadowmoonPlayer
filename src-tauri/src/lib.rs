@@ -156,6 +156,73 @@ fn decode_text(bytes: &[u8]) -> String {
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SubtitleFile {
+    name: String,
+    path: String,
+    /// 语言提示（zh / en / ja…），从 movie.zh.srt 这类后缀里取
+    lang: String,
+}
+
+/// 找同目录下与视频同名的字幕：movie.mp4 → movie.srt / movie.zh.srt / movie.en.vtt。
+fn collect_subtitles(video: &Path) -> Vec<SubtitleFile> {
+    let Some(dir) = video.parent() else { return Vec::new() };
+    let Some(stem) = video.file_stem().map(|s| s.to_string_lossy().to_string()) else {
+        return Vec::new();
+    };
+    let stem_lc = stem.to_lowercase();
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let mut out: Vec<SubtitleFile> = Vec::new();
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let ext = ext_lower(&path);
+        if ext != "srt" && ext != "vtt" {
+            continue;
+        }
+        let Some(name) = path.file_name().map(|x| x.to_string_lossy().to_string()) else {
+            continue;
+        };
+        // 去掉扩展名后的部分必须以视频名开头，避免把别的片子字幕挂上来
+        let base = name
+            .rsplit_once('.')
+            .map(|(b, _)| b.to_string())
+            .unwrap_or_else(|| name.clone());
+        let base_lc = base.to_lowercase();
+        if base_lc != stem_lc && !base_lc.starts_with(&format!("{stem_lc}.")) {
+            continue;
+        }
+        let lang = if base_lc == stem_lc {
+            "und".to_string()
+        } else {
+            base_lc[stem_lc.len() + 1..].to_string()
+        };
+        out.push(SubtitleFile { name, path: path.to_string_lossy().to_string(), lang });
+    }
+
+    // 完全同名的排最前，其次 zh，再按名字
+    out.sort_by_key(|s| {
+        let rank = if s.lang == "und" {
+            0
+        } else if s.lang.starts_with("zh") || s.lang.contains("chs") || s.lang.contains("chi") {
+            1
+        } else {
+            2
+        };
+        (rank, s.name.to_lowercase())
+    });
+    out
+}
+
+#[tauri::command]
+fn find_subtitles(path: String) -> Vec<SubtitleFile> {
+    collect_subtitles(Path::new(&path))
+}
+
 /* ================= 截图 ================= */
 
 fn b64_decode(input: &str) -> Vec<u8> {
@@ -512,6 +579,7 @@ pub fn run() {
             prefs_set,
             list_dir,
             read_text,
+            find_subtitles,
             snapshot_save,
             stream_start,
             open_path
@@ -555,5 +623,26 @@ mod tests {
         assert!(MEDIA_EXT.contains(&"mp4"));
         assert!(MEDIA_EXT.contains(&"flac"));
         assert!(!MEDIA_EXT.contains(&"txt"));
+    }
+
+    #[test]
+    fn collects_matching_subtitles() {
+        // 系统临时目录在这台机器上有权限限制，改放 crate 内
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(".test-tmp")
+            .join(format!("sub-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["movie.mp4", "movie.srt", "movie.zh.srt", "movie.en.vtt", "other.srt", "movie.ass"] {
+            fs::write(dir.join(name), b"1").unwrap();
+        }
+        let list = collect_subtitles(&dir.join("movie.mp4"));
+        let names: Vec<&str> = list.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, vec!["movie.srt", "movie.zh.srt", "movie.en.vtt"]);
+        assert_eq!(list[0].lang, "und");
+        assert_eq!(list[1].lang, "zh");
+        // 名字相近但不同片子的字幕不能被带进来
+        assert!(!names.contains(&"other.srt"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -61,6 +61,7 @@ const PLAYER_EN: Dict = {
   "字幕延迟": "Delay",
   "字号": "Size",
   "无字幕": "No subtitle",
+  "自动匹配": "Auto-matched",
   "字幕加载失败：{msg}": "Failed to load subtitle: {msg}",
 
   // 截图与串流

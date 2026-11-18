@@ -21,6 +21,12 @@ interface MediaFile {
   ext: string;
 }
 
+interface SubtitleFile {
+  name: string;
+  path: string;
+  lang: string;
+}
+
 interface StreamInfo {
   url: string;
   ip: string;
@@ -132,6 +138,8 @@ export default function App() {
   const [saturate, setSaturate] = useState(1);
   const [ab, setAb] = useState<{ a: number | null; b: number | null }>({ a: null, b: null });
   const [subName, setSubName] = useState("");
+  const [subPath, setSubPath] = useState("");
+  const [subs, setSubs] = useState<SubtitleFile[]>([]);
   const [subUrl, setSubUrl] = useState("");
   const [subText, setSubText] = useState("");
   const [subOffset, setSubOffset] = useState(0);
@@ -346,6 +354,8 @@ export default function App() {
         setSubText(text);
         setSubOffset(0);
         setSubName(path.split(/[\\/]/).pop() ?? "");
+        setSubPath(path);
+        
         setSubUrl(URL.createObjectURL(new Blob([vtt], { type: "text/vtt" })));
       } catch (e) {
         notify("bad", t("字幕加载失败：{msg}", { msg: td(String(e)) }));
@@ -367,6 +377,30 @@ export default function App() {
       /* 取消 */
     }
   }, [loadSubtitle, t]);
+
+  const loadSubRef = useRef(loadSubtitle);
+  loadSubRef.current = loadSubtitle;
+
+  /* 换片时自动找同目录、同名前缀的字幕并挂上 */
+  useEffect(() => {
+    if (!isShell() || !current) {
+      setSubs([]);
+      return;
+    }
+    let alive = true;
+    invoke<SubtitleFile[]>("find_subtitles", { path: current.path })
+      .then((list) => {
+        if (!alive) return;
+        setSubs(list);
+        if (list.length > 0) void loadSubRef.current(list[0].path);
+        else setSubPath("");
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.path]);
 
   useEffect(() => {
     if (!subText) return;
@@ -753,7 +787,27 @@ export default function App() {
 
               <div className="field">
                 <span className="label">{t("字幕")}</span>
-                <div className="sub-line mono">{subName || t("无字幕")}</div>
+                {subs.length > 1 ? (
+                  <select
+                    className="sub-select"
+                    value={subPath}
+                    onChange={(e) => void loadSubtitle(e.target.value)}
+                    title={t("自动匹配")}
+                  >
+                    {subs.map((x) => (
+                      <option key={x.path} value={x.path}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="sub-line mono">{subName || t("无字幕")}</div>
+                )}
+                {subs.length > 0 && (
+                  <div className="sub-line mono dim">
+                    {t("自动匹配")} · {subs.length}
+                  </div>
+                )}
                 <div className="sub-actions">
                   <button className="btn sm" onClick={() => void pickSubtitle()}>{t("加载字幕")}</button>
                   {subUrl && (
