@@ -623,7 +623,16 @@ export default function App() {
 
   return (
     <div className={`app${demo ? " demo" : ""}`}>
-      <header className="topbar">
+      <header className="topbar"
+        onMouseDown={(e) => {
+          if (e.button !== 0) return;
+          const el = e.target as HTMLElement;
+          if (el.closest("button, input, a, select, .pref-group")) return;
+          void import("@tauri-apps/api/core")
+            .then(({ invoke }) => invoke("win_start_drag"))
+            .catch(() => {});
+        }}
+        >
         <div className="brand"><i />SHADOWMOON <small>PLAYER</small></div>
         <div className="now" title={current?.path}>{current?.name ?? t("把视频或音频拖进窗口")}</div>
         <div className="spacer" data-tauri-drag-region />
